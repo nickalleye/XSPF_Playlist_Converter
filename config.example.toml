@@ -1,0 +1,54 @@
+# XSPF Playlist Converter configuration.
+# Copy this file to userdata/config.toml and adjust the paths to your setup.
+# userdata/ and config.toml are not tracked by git (see .gitignore), so your
+# paths stay local.
+#
+# If userdata/config.toml is missing, the defaults from logic/config.py are used.
+
+[paths]
+# Folder with playlists (input .xspf files and conversion results).
+userdata = "userdata"
+
+# Sync: where to copy from and to (Steam Deck SD card).
+sync_source = "/home/user/music/"
+sync_destination = "/run/media/SDcard/music/"
+sync_log = "userdata/sync_music.log"
+
+[profiles.android]
+# Linux library (Strawberry) -> Android (AIMP).
+codec = "android"
+description = "Linux library (Strawberry) -> Android (AIMP)"
+file_prefix = true
+# Point replacements like ["from", "to"] (applied after mapping).
+substitutions = []
+# map = [["/home/user/music/", "/storage/emulated/0/Music/"]]
+map = [
+    ["/home/user/music/", "/storage/emulated/0/Music/"],
+]
+
+[profiles.linux]
+# Windows drives (M:) -> Linux library (Strawberry).
+codec = "linux"
+description = "Windows drives (M:) -> Linux library (Strawberry)"
+file_prefix = true
+map = [
+    ["M:/", "/home/user/music/"],
+]
+
+[profiles.windows]
+# Linux library (Strawberry) -> Windows drives (AIMP).
+codec = "windows"
+description = "Linux library -> Windows drives (AIMP)"
+file_prefix = true
+map = [
+    ["/home/user/music/", "M:/"],
+]
+
+[profiles.steamdeck]
+# Linux library (Strawberry) -> Steam Deck SD card.
+codec = "steamdeck"
+description = "Linux library -> Steam Deck SD card (Strawberry)"
+file_prefix = true
+map = [
+    ["/home/user/music/", "/run/media/SDcard/music/"],
+]

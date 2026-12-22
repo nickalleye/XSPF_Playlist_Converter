@@ -1,0 +1,14 @@
+# Локальные данные пользователя: плейлисты и config.toml
+userdata/
+
+# IDE
+/.idea/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Логи синхронизации
+*.log
