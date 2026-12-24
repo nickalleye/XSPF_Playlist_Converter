@@ -6,7 +6,9 @@ Run: python3 gui.py
 
 from __future__ import annotations
 
+import queue
 import sys
+import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -21,7 +23,7 @@ from logic.settings import (
     registry,
     userdata_dir,
 )
-from logic.sync import SyncConfig, rsync_available, sync_music
+from logic.sync import SyncConfig, SyncResult, rsync_available, sync_music
 from logic.xspf import convert_xspf_file
 
 
@@ -257,15 +259,55 @@ class SyncTab(ttk.Frame):
         )
 
         self._status.set("Syncing...")
-        self.update_idletasks()
-        try:
-            result = sync_music(config)
-        except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Error", f"Sync failed:\n{exc}")
-            self._status.set("Error: " + str(exc))
+        self._sync_button.configure(state=tk.DISABLED)
+        self._clear_output()
+
+        lines: queue.Queue[str | None] = queue.Queue()
+        result_holder: dict[str, object] = {}
+
+        def worker() -> None:
+            try:
+                result_holder["result"] = sync_music(config, on_output=lines.put)
+            except Exception as exc:  # noqa: BLE001
+                result_holder["error"] = exc
+            finally:
+                lines.put(None)
+
+        worker_thread = threading.Thread(target=worker, daemon=True)
+        worker_thread.start()
+
+        def pump() -> None:
+            while True:
+                try:
+                    item = lines.get_nowait()
+                except queue.Empty:
+                    break
+                if item is None:
+                    worker_thread.join()
+                    self._finish_sync(result_holder, source_path, dest_path, log_value)
+                    return
+                self._append_output(item)
+            self.after(50, pump)
+
+        pump()
+
+    def _finish_sync(
+        self,
+        result_holder: dict[str, object],
+        source_path: Path,
+        dest_path: Path,
+        log_value: str,
+    ) -> None:
+        self._sync_button.configure(state=tk.NORMAL)
+
+        error = result_holder.get("error")
+        if error is not None:
+            messagebox.showerror("Error", f"Sync failed:\n{error}")
+            self._status.set("Error: " + str(error))
             return
 
-        self._show_output(result.output)
+        result = result_holder["result"]
+        assert isinstance(result, SyncResult)
         summary = (
             f"Copied/added: {result.copied}\n"
             f"Removed: {result.removed}\n"
@@ -273,6 +315,7 @@ class SyncTab(ttk.Frame):
             f"rsync exit code: {result.return_code}"
         )
         self._status.set(summary.replace("\n", ", "))
+        self._append_output("\n" + summary + "\n")
         if result.return_code == 0:
             log_path = Path(log_value) if log_value else None
             try:
@@ -283,10 +326,15 @@ class SyncTab(ttk.Frame):
         else:
             messagebox.showerror("rsync error", summary + f"\n\n{result.output}")
 
-    def _show_output(self, text: str) -> None:
+    def _clear_output(self) -> None:
         self._output.configure(state=tk.NORMAL)
         self._output.delete("1.0", tk.END)
-        self._output.insert("1.0", text)
+        self._output.configure(state=tk.DISABLED)
+
+    def _append_output(self, text: str) -> None:
+        self._output.configure(state=tk.NORMAL)
+        self._output.insert(tk.END, text)
+        self._output.see(tk.END)
         self._output.configure(state=tk.DISABLED)
 
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -57,8 +58,18 @@ def parse_rsync_output(output: str) -> SyncResult:
     return SyncResult(copied=copied, removed=removed, updated=updated, output=output)
 
 
-def sync_music(config: SyncConfig, *, run_id: str = "") -> SyncResult:
-    """Run rsync --delete and return a parsed summary."""
+def sync_music(
+    config: SyncConfig,
+    *,
+    run_id: str = "",
+    on_output: Callable[[str], None] | None = None,
+) -> SyncResult:
+    """Run rsync --delete and return a parsed summary.
+
+    If ``on_output`` is given, it is called with each decoded line of rsync's
+    output as it arrives (stdout and stderr merged), so callers can show live
+    progress. The full accumulated output is still returned in the result.
+    """
     if not rsync_available():
         raise RuntimeError("rsync is not installed")
 
@@ -75,16 +86,29 @@ def sync_music(config: SyncConfig, *, run_id: str = "") -> SyncResult:
         destination,
     ]
 
-    completed = subprocess.run(
-        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
+    lines: list[str] = []
+    process = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
-    output = completed.stdout + completed.stderr
+    assert process.stdout is not None
+    for line in process.stdout:
+        lines.append(line)
+        if on_output is not None:
+            on_output(line)
+    return_code = process.wait()
+
+    output = "".join(lines)
     result = parse_rsync_output(output)
     result = SyncResult(
         copied=result.copied,
         removed=result.removed,
         updated=result.updated,
-        return_code=completed.returncode,
+        return_code=return_code,
         output=output,
     )
 
